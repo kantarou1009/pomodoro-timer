@@ -1,0 +1,328 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Pomodoro Timer</title>
+    <style>
+        :root {
+            --bg-color: #1a1a2e;
+            --glass-bg: rgba(255, 255, 255, 0.1);
+            --glass-border: rgba(255, 255, 255, 0.2);
+            --text-color: #ffffff;
+            --accent-focus: #ff6b6b;
+            --accent-short: #4ecdc4;
+            --accent-long: #45b7d1;
+            --current-accent: var(--accent-focus);
+            --font-main: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+        }
+
+        body {
+            margin: 0;
+            padding: 0;
+            background-color: var(--bg-color);
+            color: var(--text-color);
+            font-family: var(--font-main);
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            min-height: 100vh;
+            transition: background-color 0.5s ease;
+        }
+
+        .container {
+            background: var(--glass-bg);
+            backdrop-filter: blur(10px);
+            -webkit-backdrop-filter: blur(10px);
+            border: 1px solid var(--glass-border);
+            border-radius: 20px;
+            padding: 3rem;
+            text-align: center;
+            box-shadow: 0 8px 32px 0 rgba(0, 0, 0, 0.37);
+            width: 90%;
+            max-width: 400px;
+            transition: transform 0.3s ease;
+        }
+
+        .tabs {
+            display: flex;
+            justify-content: center;
+            gap: 10px;
+            margin-bottom: 2rem;
+        }
+
+        .tab-btn {
+            background: transparent;
+            border: none;
+            color: rgba(255, 255, 255, 0.6);
+            cursor: pointer;
+            padding: 8px 16px;
+            border-radius: 20px;
+            font-size: 0.9rem;
+            transition: all 0.3s ease;
+        }
+
+        .tab-btn.active {
+            background: rgba(255, 255, 255, 0.2);
+            color: white;
+            font-weight: bold;
+        }
+
+        .timer-display {
+            font-size: 6rem;
+            font-weight: bold;
+            margin: 1rem 0;
+            font-variant-numeric: tabular-nums;
+            text-shadow: 0 0 20px rgba(255, 255, 255, 0.1);
+        }
+
+        .controls {
+            display: flex;
+            justify-content: center;
+            gap: 1rem;
+            margin-top: 2rem;
+        }
+
+        .btn {
+            padding: 12px 32px;
+            border: none;
+            border-radius: 8px;
+            font-size: 1.2rem;
+            cursor: pointer;
+            text-transform: uppercase;
+            letter-spacing: 1px;
+            transition: all 0.2s ease;
+            font-weight: bold;
+        }
+
+        .btn-primary {
+            background-color: white;
+            color: var(--current-accent);
+        }
+
+        .btn-primary:active {
+            transform: scale(0.95);
+        }
+
+        .btn-secondary {
+            background: transparent;
+            color: white;
+            border: 2px solid rgba(255, 255, 255, 0.3);
+        }
+
+        .btn-secondary:hover {
+            background: rgba(255, 255, 255, 0.1);
+        }
+
+        /* Progress Ring */
+        .progress-ring {
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%) rotate(-90deg);
+            width: 320px;
+            height: 320px;
+            pointer-events: none;
+            z-index: -1;
+        }
+
+        .progress-ring__circle {
+            transition: stroke-dashoffset 0.35s;
+            transform-origin: 50% 50%;
+            stroke: var(--current-accent);
+            opacity: 0.3;
+        }
+
+        /* Responsive */
+        @media (max-width: 480px) {
+            .container {
+                padding: 2rem;
+                width: 85%;
+            }
+            .timer-display {
+                font-size: 4rem;
+            }
+            .progress-ring {
+                width: 280px;
+                height: 280px;
+            }
+        }
+    </style>
+</head>
+<body>
+
+    <div class="container">
+        <div class="tabs">
+            <button class="tab-btn active" data-mode="focus">Focus</button>
+            <button class="tab-btn" data-mode="short">Short Break</button>
+            <button class="tab-btn" data-mode="long">Long Break</button>
+        </div>
+
+        <!-- SVG Progress Ring -->
+        <svg class="progress-ring" width="320" height="320">
+            <circle
+                class="progress-ring__circle"
+                stroke-width="8"
+                fill="transparent"
+                r="150"
+                cx="160"
+                cy="160"
+            />
+        </svg>
+
+        <div class="timer-display" id="timer">25:00</div>
+
+        <div class="controls">
+            <button class="btn btn-primary" id="startBtn">Start</button>
+            <button class="btn btn-secondary" id="resetBtn">Reset</button>
+        </div>
+    </div>
+
+    <script>
+        // Configuration
+        const MODES = {
+            focus: { time: 25 * 60, color: '#ff6b6b' },
+            short: { time: 5 * 60, color: '#4ecdc4' },
+            long: { time: 15 * 60, color: '#45b7d1' }
+        };
+
+        // State
+        let currentMode = 'focus';
+        let timeLeft = MODES[currentMode].time;
+        let isRunning = false;
+        let intervalId = null;
+        let totalTime = MODES[currentMode].time;
+
+        // DOM Elements
+        const timerDisplay = document.getElementById('timer');
+        const startBtn = document.getElementById('startBtn');
+        const resetBtn = document.getElementById('resetBtn');
+        const tabs = document.querySelectorAll('.tab-btn');
+        const circle = document.querySelector('.progress-ring__circle');
+        const root = document.documentElement;
+
+        // Circle Progress Setup
+        const radius = circle.r.baseVal.value;
+        const circumference = radius * 2 * Math.PI;
+        circle.style.strokeDasharray = `${circumference} ${circumference}`;
+        circle.style.strokeDashoffset = circumference;
+
+        function setProgress(percent) {
+            const offset = circumference - (percent / 100) * circumference;
+            circle.style.strokeDashoffset = offset;
+        }
+
+        function updateDisplay() {
+            const minutes = Math.floor(timeLeft / 60);
+            const seconds = timeLeft % 60;
+            timerDisplay.textContent = `${String(minutes).padStart(2, '0')}:${String(seconds).padStart(2, '0')}`;
+            
+            // Update Title
+            document.title = `${timerDisplay.textContent} - Pomodoro`;
+
+            // Update Progress Ring
+            const percent = ((totalTime - timeLeft) / totalTime) * 100;
+            setProgress(percent); // Invert if you want it to empty out
+        }
+
+        function switchMode(mode) {
+            currentMode = mode;
+            timeLeft = MODES[mode].time;
+            totalTime = MODES[mode].time;
+            
+            // Update UI Colors
+            root.style.setProperty('--current-accent', MODES[mode].color);
+            
+            // Update Tabs
+            tabs.forEach(tab => {
+                if (tab.dataset.mode === mode) {
+                    tab.classList.add('active');
+                } else {
+                    tab.classList.remove('active');
+                }
+            });
+
+            stopTimer();
+            updateDisplay();
+            setProgress(0); // Reset progress
+        }
+
+        function toggleTimer() {
+            if (isRunning) {
+                stopTimer();
+            } else {
+                startTimer();
+            }
+        }
+
+        function startTimer() {
+            if (isRunning) return;
+            isRunning = true;
+            startBtn.textContent = 'Pause';
+            
+            intervalId = setInterval(() => {
+                if (timeLeft > 0) {
+                    timeLeft--;
+                    updateDisplay();
+                } else {
+                    completeTimer();
+                }
+            }, 1000);
+        }
+
+        function stopTimer() {
+            isRunning = false;
+            startBtn.textContent = 'Start';
+            clearInterval(intervalId);
+        }
+
+        function resetTimer() {
+            stopTimer();
+            timeLeft = MODES[currentMode].time;
+            updateDisplay();
+            setProgress(0);
+        }
+
+        function completeTimer() {
+            stopTimer();
+            playNotificationSound();
+            alert('Time is up!');
+        }
+
+        function playNotificationSound() {
+            // Simple beep using AudioContext to avoid external assets
+            const ctx = new (window.AudioContext || window.webkitAudioContext)();
+            const osc = ctx.createOscillator();
+            const gain = ctx.createGain();
+
+            osc.connect(gain);
+            gain.connect(ctx.destination);
+
+            osc.type = 'sine';
+            osc.frequency.value = 880; // A5
+            gain.gain.value = 0.1;
+
+            osc.start();
+            setTimeout(() => {
+                osc.stop();
+                ctx.close();
+            }, 500);
+        }
+
+        // Event Listeners
+        startBtn.addEventListener('click', toggleTimer);
+        resetBtn.addEventListener('click', resetTimer);
+
+        tabs.forEach(tab => {
+            tab.addEventListener('click', () => {
+                switchMode(tab.dataset.mode);
+            });
+        });
+
+        // Initialize
+        updateDisplay();
+        setProgress(0);
+
+    </script>
+</body>
+</html>
